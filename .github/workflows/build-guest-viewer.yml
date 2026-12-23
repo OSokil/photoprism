@@ -1,0 +1,55 @@
+name: Build PhotoPrism (Guest Viewer, Debian trixie amd64)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - custom/guest-viewer
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build photoprism (trixie/amd64)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build binary in photoprism/develop:trixie
+        run: |
+          mkdir -p "${{ github.workspace }}/build-out"
+          docker run --rm \
+            --platform=linux/amd64 \
+            -v "${{ github.workspace }}:/go/src/github.com/photoprism/photoprism" \
+            -w /go/src/github.com/photoprism/photoprism \
+            -e CGO_ENABLED=1 \
+            -e BUILD_ARCH=amd64 \
+            photoprism/develop:trixie \
+            bash -euo pipefail -c '
+              git config --global --add safe.directory /go/src/github.com/photoprism/photoprism
+              go version
+              go test -v ./internal/auth/acl/...
+              ./scripts/build.sh prod build-out/photoprism
+              chmod 755 build-out/photoprism
+              (cd build-out && sha256sum photoprism > photoprism.sha256)
+              ./build-out/photoprism version || true
+            '
+
+      - name: Verify built binary
+        run: |
+          ls -lh build-out/
+          cat build-out/photoprism.sha256
+
+      - name: Upload binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: photoprism-guest-viewer-trixie-amd64
+          path: |
+            build-out/photoprism
+            build-out/photoprism.sha256
+          retention-days: 30
